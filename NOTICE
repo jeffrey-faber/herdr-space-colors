@@ -1,0 +1,15 @@
+herdr-space-colors
+
+This project contains modified copies of files shipped with the Herdr desktop
+app (version 0.1.16), which are licensed under the Apache License, Version 2.0
+(see LICENSE):
+
+- mods/spaces-colors/main.js: copied from Herdr's `spaces` mod. Modified to draw
+  a colored circle for spaces that have a mark, and to open `space-menu` on
+  right-click.
+- mods/space-menu/main.js: copied from Herdr's `menu` mod. Modified to add a
+  row of color swatches to a space's right-click menu.
+- layouts/main-colors.json: copied from Herdr's `main` layout. Modified to use
+  `spaces-colors` for the Spaces sidebar.
+
+All modifications are also licensed under the Apache License, Version 2.0.
