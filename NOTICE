@@ -5,11 +5,34 @@ app (version 0.1.16), which are licensed under the Apache License, Version 2.0
 (see LICENSE):
 
 - mods/spaces-colors/main.js: copied from Herdr's `spaces` mod. Modified to draw
-  a colored circle for spaces that have a mark, and to open `space-menu` on
-  right-click.
+  a colored circle for spaces that have a mark, to group spaces by mark under
+  labeled, foldable headers (reordering them to match), to show whose turn a
+  space is (agent running or waiting on the person) on its avatar, and to open
+  `space-menu` on right-click.
 - mods/space-menu/main.js: copied from Herdr's `menu` mod. Modified to add a
-  row of color swatches to a space's right-click menu.
+  row of color swatches, named by the sidebar's group labels, to a space's
+  right-click menu.
+- mods/group-label/main.js: adapted from Herdr's `prompt` mod, to rename a
+  status group.
 - layouts/main-colors.json: copied from Herdr's `main` layout. Modified to use
   `spaces-colors` for the Spaces sidebar.
 
 All modifications are also licensed under the Apache License, Version 2.0.
+
+mods/spaces-colors/bot.svg and human.svg use the shapes of the Lucide icons
+`bot` and `user` (https://lucide.dev), ISC License,
+Copyright (c) Lucide Contributors.
+
+  ISC License
+
+  Permission to use, copy, modify, and/or distribute this software for any
+  purpose with or without fee is hereby granted, provided that the above
+  copyright notice and this permission notice appear in all copies.
+
+  THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+  WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+  MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+  ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+  WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+  ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.

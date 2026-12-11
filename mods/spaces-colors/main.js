@@ -1,4 +1,5 @@
-// Workspace spaces: stable colored avatars, worktrees under their checkout,
+// Workspace spaces grouped by status mark (labeled, foldable; Closed last and folded),
+// avatars showing whose turn it is (bot: agent running, human: waiting on you), worktrees under their checkout,
 // grouped by machine when more than one is known. After a space's name, the repo
 // its first terminal is in now, only where unusual: branch, ahead/behind. Agent state lives in the agents list, not here. Click to
 // switch, right-click for its menu, drag to reorder.
@@ -49,10 +50,6 @@ async function both(a, b) {
   return done.map((d) => d.value);
 }
 
-// What a stored color name looks like on an avatar (the same in every mod
-// that draws space avatars): one strong color per hue, light and dark alike.
-const MARK = { ansi6: "#22a99a", ansi3: "#e3814f", ansi4: "#5b8def", ansi5: "#8b7cf6", ansi2: "#3fae6a", ansi1: "#d9649a" };
-
 // Space marks: a colored circle a person puts on a space from its right-click
 // menu (space-menu). shared("space.marks") = { [space id]: "#rrggbb" }, saved by
 // Herdr in shared.json, so marks survive restarts.
@@ -61,6 +58,51 @@ const markOf = (id) => {
   return typeof m === "string" && /^#[0-9a-f]{6}$/i.test(m) ? m : null;
 };
 const markDot = (hex, size) => div().size(size).flex_none().rounded(size / 2).bg(hex);
+
+// Status groups: the list is grouped by mark, in this order, each under a header
+// with a label a person can rename (right-click it): shared("space.markLabels") =
+// { [hex | "none"]: label }. The hexes are space-menu's swatches. Closed goes last,
+// folded until opened; a folded group still shows its active space.
+const CLOSED = "#ef4444";
+const GROUPS = [
+  ["#22c55e", "Open"], ["#eab308", "Waiting"], ["#f97316", "Blocked"],
+  ["#14b8a6", "Teal"], ["#3b82f6", "Blue"], ["#a855f7", "Purple"], ["#ec4899", "Pink"],
+  ["#a16207", "Brown"], ["#9ca3af", "Gray"],
+];
+export const DEFAULT_LABEL = Object.fromEntries([...GROUPS, [CLOSED, "Closed"], ["none", "Unmarked"]]);
+const groupKey = (id) => markOf(id)?.toLowerCase() ?? "none";
+// Known colors in order, then any other color, then unmarked, then closed.
+const groupRank = (key) => {
+  const i = GROUPS.findIndex(([hex]) => hex === key);
+  return i >= 0 ? i : key === CLOSED ? GROUPS.length + 2 : key === "none" ? GROUPS.length + 1 : GROUPS.length;
+};
+const labelOf = (key) => (shared("space.markLabels") ?? {})[key] || DEFAULT_LABEL[key] || key;
+function setMark(id, key) {
+  const marks = { ...(shared("space.marks") ?? {}) };
+  if (key && key !== "none") marks[id] = key;
+  else delete marks[id];
+  setShared("space.marks", marks);
+}
+
+// Whose turn a space is, for its avatar: its agents' most urgent status and how long it
+// has been so (the agents list keeps the detail). An agent sitting still (idle, done,
+// blocked) is waiting on the person: a human; one running is a bot. No agent: neither.
+const URGENT = { blocked: 4, done: 3, idle: 2, working: 1 };
+function duration(ms) {
+  const m = Math.floor(ms / 60000);
+  if (m < 1) return "<1m";
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  return h < 24 ? `${h}h` : `${Math.floor(h / 24)}d`;
+}
+function signalOf(s, now) {
+  const status = s.status;
+  if (!URGENT[status]) return null;
+  const tabs = (s.tabs ?? []).filter((c) => c.status === status);
+  const times = tabs.map((c) => (status === "working" ? c.working_since ?? c.changed_at : c.changed_at)).filter((n) => typeof n === "number" && n > 0 && n <= now);
+  return { status, age: times.length ? duration(now - Math.min(...times)) : "" };
+}
+const SIGNAL_TIP = { working: "Agent running", idle: "Your move: agent waiting on you", blocked: "Your move: agent asked a question or wants permission", done: "Your move: agent finished, not looked at yet" };
 
 // A space speaks up only when something in it needs you.
 export function glyph(status) {
@@ -96,6 +138,10 @@ export default class Spaces extends View {
       for (const state of Object.values(this.reconnecting)) state.busy = false;
     } catch { this.reconnecting = {}; }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
+    // Status groups folded or opened by hand: { [group key]: true (folded) | false }.
+    try { this.groupFold = JSON.parse(localStorage.getItem("groups.folded") ?? "{}") ?? {}; } catch { this.groupFold = {}; }
+    // Agents' ages on the avatars.
+    cx.timer.every(30000, (cx) => cx.notify());
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
@@ -313,7 +359,7 @@ export default class Spaces extends View {
     const list = sp.map((w, i) => ({ w, i, g: this.git[where(w, ps)] ?? null }));
     const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
     const nested = (r) => r.g?.linked && mains.has(r.g.repo);
-    const out = [];
+    let out = [];
     const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
     for (const r of list) {
       if (nested(r)) continue;
@@ -323,6 +369,7 @@ export default class Spaces extends View {
       const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo);
       kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" }));
     }
+    out = this.byGroup(out);
     // Simulate the batch so later indexes include earlier moves. An attempted
     // write can lose a sync conflict: allow the echo to settle before retrying.
     const order = sp.map(w => w.id);
@@ -345,9 +392,95 @@ export default class Spaces extends View {
     return out.filter(r => this.shown.has(r.w.id));
   }
 
+  // Rows sorted by status group inside each machine's block (spaces can't move
+  // between machines), keeping their order within a group. A worktree keeps its
+  // └─ only while it still sits under its repo's space.
+  byGroup(out) {
+    const blocks = [...new Set(out.map((r) => r.w.machine ?? null))];
+    const sorted = out
+      .map((r, n) => ({ ...r, n, rank: groupRank(groupKey(r.w.id)), block: blocks.indexOf(r.w.machine ?? null) }))
+      .sort((a, b) => a.block - b.block || a.rank - b.rank || a.n - b.n);
+    const under = (r, other) => other && other.rank === r.rank && other.g?.repo === r.g?.repo;
+    let chain = false;
+    return sorted.map((r, k) => {
+      if (!r.tree) { chain = true; return r; }
+      chain = chain && under(r, sorted[k - 1]);
+      if (!chain) return { ...r, tree: null };
+      const next = sorted[k + 1];
+      return { ...r, tree: next?.tree && under(r, next) ? "├─" : "└─" };
+    });
+  }
+
+  isFolded(key) {
+    return this.groupFold[key] ?? key === CLOSED;
+  }
+
+  // One status group's header: its color, label and count; click folds it,
+  // right-click renames it. Folded, it still says when an agent in it needs you.
+  groupHeader(key, members, t, collapsed) {
+    const folded = this.isFolded(key);
+    const label = labelOf(key);
+    const toggle = (_e, cx) => {
+      this.groupFold[key] = !folded;
+      localStorage.setItem("groups.folded", JSON.stringify(this.groupFold));
+      cx.notify();
+    };
+    const top = members.map((r) => r.signal?.status).filter(Boolean).sort((a, b) => URGENT[b] - URGENT[a])[0];
+    const swatch = key === "none" ? div().size(7).flex_none().rounded(4).border_1().border_color(t.dim) : markDot(key, 7);
+    if (collapsed) return railCell(div().id(`grp-${key}`).w(RAIL_CELL).h(12).flex().items_center().justify_center().cursor_pointer()
+      .tooltip(`${label} · ${members.length}${folded ? " (folded)" : ""}`).on_click(toggle)
+      .child(div().w(18).h(2).rounded(1).bg(key === "none" ? t.border : key).opacity(folded ? 0.4 : 0.8)));
+    return h_flex().id(`grp-${key}`).h(26).mt(4).flex_none().px(8).gap(7).items_center().rounded(6)
+      .text_size(11).font_medium().text_color(t.muted).cursor_pointer().hover((s) => s.text_color(t.foreground))
+      .on_click(toggle)
+      .on_mouse_down("right", () => openOverlay({ mod: "group-label", kind: "dialog", width: 380, props: { key, label, fallback: DEFAULT_LABEL[key] ?? key } }))
+      .child(swatch)
+      .child(div().truncate().child(label))
+      .child(div().flex_none().text_color(t.dim).child(String(members.length)))
+      .child(div().flex_1())
+      .when(folded && (top === "blocked" || top === "done"), (el) => el.child(div().size(6).flex_none().rounded(3).bg(t[top])))
+      .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
+  }
+
+  // Rows under their status group headers; `active`: the active row's place among the items.
+  sections(rows, draw, t, collapsed) {
+    const items = [];
+    let active = -1;
+    const keys = [...new Set(rows.map((r) => groupKey(r.w.id)))];
+    for (const key of keys) {
+      const members = rows.filter((r) => groupKey(r.w.id) === key);
+      const folded = this.isFolded(key);
+      items.push(this.groupHeader(key, members, t, collapsed));
+      for (const r of members) {
+        if (folded && !r.w.active) continue;
+        if (r.w.active) active = items.length;
+        items.push(draw(r));
+      }
+    }
+    return { items, active };
+  }
+
+  // The avatar says whose turn it is: a bot while an agent runs (pulsing), a human when
+  // agents sit waiting on the person (brighter when one asked or finished unseen), and the
+  // space's first letter, quiet, when it has no agent.
+  avatar(r, t) {
+    const sig = r.signal;
+    const tip = sig && [SIGNAL_TIP[sig.status], sig.age].filter(Boolean).join(" · ");
+    const tile = (color, strong) => h_flex().size(18).flex_none().rounded(5).items_center().justify_center()
+      .bg(color + (strong ? "40" : "26")).border_1().border_color(color + (strong ? "99" : "4d"));
+    const box = div().id(`avatar-${r.w.id}`).relative().size(18).flex_none().when(Boolean(tip), (el) => el.tooltip(tip));
+    if (!sig) return box.child(h_flex().size(18).rounded(5).items_center().justify_center().bg(t.raised)
+      .text_size(10.5).font_bold().text_color(t.dim).child([...r.w.name][0]?.toUpperCase() ?? "?"));
+    if (sig.status === "working") return box.child(tile(t.working, false)
+      .child(svg("mods/spaces-colors/bot.svg").size(12).text_color(t.working).loop("opacity", { from: 0.35, to: 1, period: 1600 })));
+    const color = sig.status === "idle" ? t.foreground : t[sig.status];
+    return box.child(tile(sig.status === "idle" ? t.muted : color, sig.status !== "idle")
+      .child(svg("mods/spaces-colors/human.svg").size(12).text_color(color)))
+      .when(sig.status === "blocked", (el) => el.child(div().absolute().top(-3).right(-3).size(8).rounded(4).bg(t.blocked).border(1.5).border_color(t.chrome)));
+  }
+
   // The rows, under a header per machine once one isn't this computer.
-  grouped(t, collapsed) {
-    const rows = this.ordered();
+  grouped(t, collapsed, rows) {
     const draw = (r) => (collapsed ? this.compact(r, t) : this.row(r, t));
     // Where the active space's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
@@ -362,8 +495,9 @@ export default class Spaces extends View {
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
       if (loading(null) && !rows.length) return [loadingRow(null)];
-      this.activeAt = rows.findIndex(r => r.w.active);
-      return rows.map(draw);
+      const { items, active } = this.sections(rows, draw, t, collapsed);
+      this.activeAt = active;
+      return items;
     }
     const machineNames = [null, ...remote];
     return machineNames.flatMap((m) => {
@@ -420,8 +554,9 @@ export default class Spaces extends View {
             .text_size(11).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
-      const first = folded ? -1 : mine.findIndex(r => r.w.active);
+      const grouped = this.sections(mine, draw, t, collapsed);
+      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? grouped.items : [loading(m) ? loadingRow(m) : cell(empty)])];
+      const first = folded ? -1 : grouped.active;
       if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
       before += items.length;
       return items;
@@ -451,12 +586,10 @@ export default class Spaces extends View {
       .when(g.behind > 0, (el) => el.child(div().flex_none().text_color(t.ansi1).child(`\u2193${g.behind}`)));
   }
 
-  row({ w, i, g, tree }, t) {
+  row(r, t) {
+    const { w, i, g, tree, signal } = r;
     const on = w.active;
     const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
-    const colors = shared("space.colors") ?? {};
-    const color = colors[w.id] ?? "ansi6";
-    const fill = color.startsWith("#") ? color : (MARK[color] ?? t[color]);
     const mark = markOf(w.id);
     return v_flex()
       .relative()
@@ -492,6 +625,8 @@ export default class Spaces extends View {
         this.pressed = null;
         this.over = null;
         if (from !== null && over === w.id && from !== w.id) {
+          // Dropped into another status group: it takes that group's mark.
+          if (groupKey(from) !== groupKey(w.id)) setMark(from, groupKey(w.id));
           const index = spaces().findIndex(s => s.id === w.id);
           if (index !== -1) run("space.move", { id: from, index: index + 1 });
         } else if (from === w.id) run("space.select", { id: w.id });
@@ -503,9 +638,11 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(Boolean(tree), el => el.pl(22).child(svg("mods/workspace-chrome/branch.svg").size(13).flex_none().text_color(t.dim)))
-          .when(!tree, el => el.child(h_flex().size(18).flex_none().rounded(5).bg(fill).items_center().justify_center().text_size(10.5).font_bold().text_color("#ffffff").child([...w.name][0]?.toUpperCase() ?? "?")))
+          .when(!tree, el => el.child(this.avatar(r, t)))
+          .when(Boolean(tree) && Boolean(signal), el => el.child(div().size(7).flex_none().rounded(4).bg(t[signal.status]).when(signal.status === "working", d => d.loop("opacity", { from: 0.25, to: 1, period: 1600 }))))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).child(w.name))
           .child(g ? this.gitTail(g, tree, w.name, t) : div().flex_1())
+          .when(Boolean(signal?.age), el => el.child(div().flex_none().text_size(11).text_color(signal.status === "working" || signal.status === "idle" ? t.dim : t[signal.status]).child(signal.age)))
           .when(Boolean(mark), el => el.child(markDot(mark, 9))),
       );
   }
@@ -530,19 +667,10 @@ export default class Spaces extends View {
   render() {
     const t = theme();
     const collapsed = narrow();
-    const palette = ["ansi6", "ansi3", "ansi4", "ansi5", "ansi2", "ansi1"];
     const sp = spaces();
-    const ids = new Set(sp.map(p => p.id));
-    const kept = Object.fromEntries(Object.entries(shared("space.colors") ?? {}).filter(([id]) => ids.has(id)));
-    let changed = Object.keys(kept).length !== Object.keys(shared("space.colors") ?? {}).length;
-    for (const p of sp) {
-      if (kept[p.id] || p.name === "~") continue;
-      const uses = c => Object.values(kept).filter(v => v === c).length;
-      kept[p.id] = palette.reduce((best, c) => uses(c) < uses(best) ? c : best);
-      changed = true;
-    }
-    if (changed) setShared("space.colors", kept);
-    const list = this.grouped(t, collapsed);
+    const now = Date.now();
+    const rows = this.ordered().map((r) => ({ ...r, signal: signalOf(r.w, now) }));
+    const list = this.grouped(t, collapsed, rows);
     // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
     const active = sp.find(p => p.active)?.id;
     if (active !== this.revealed || this.activeAt !== this.revealedAt) {

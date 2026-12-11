@@ -11,10 +11,10 @@ import { run, props, closeOverlay, openOverlay, theme, keys, terminals, spaces, 
 
 // Space mark colors: [name, hex]. Fixed, so they look the same in every theme.
 const MARKS = [
-  ["Red", "#ef4444"],
-  ["Orange", "#f97316"],
-  ["Yellow", "#eab308"],
   ["Green", "#22c55e"],
+  ["Yellow", "#eab308"],
+  ["Orange", "#f97316"],
+  ["Red", "#ef4444"],
   ["Teal", "#14b8a6"],
   ["Blue", "#3b82f6"],
   ["Purple", "#a855f7"],
@@ -22,6 +22,10 @@ const MARKS = [
   ["Brown", "#a16207"],
   ["Gray", "#9ca3af"],
 ];
+// The sidebar groups spaces by mark under these names (renamed there: right-click a
+// group's header; shared("space.markLabels")). Same defaults as spaces-colors.
+const DEFAULT_LABEL = { "#22c55e": "Open", "#eab308": "Waiting", "#f97316": "Blocked", "#ef4444": "Closed" };
+const labelOf = (hex, name) => (shared("space.markLabels") ?? {})[hex] || DEFAULT_LABEL[hex] || name;
 
 function setMark(id, hex) {
   const marks = { ...(shared("space.marks") ?? {}) };
@@ -43,8 +47,8 @@ function swatches(id, t) {
       .child(hex ? div().size(12).rounded(6).bg(hex) : div().size(12).rounded(6).border_1().border_color(t.dim));
   return v_flex()
     .child(h_flex().px(6).py(5).gap(2).items_center().children([
-      ...MARKS.map(([name, hex]) => dot(name.toLowerCase(), name, hex)),
-      dot("none", "No color", null),
+      ...MARKS.map(([name, hex]) => dot(name.toLowerCase(), labelOf(hex, name), hex)),
+      dot("none", labelOf("none", "Unmarked"), null),
     ]))
     .child(div().mx(7).my(4).h(1).bg(t.border));
 }

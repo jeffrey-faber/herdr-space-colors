@@ -1,52 +1,66 @@
 # Space Colors
 
-Herdr's main window, with one addition: you can mark any space with a colored circle. Right-click a space in the
-Spaces sidebar and the menu opens with a row of color swatches above the usual items. Click one and that space gets
-a circle in that color at the right end of its row. The empty swatch clears it. Marks stay after Herdr restarts.
+Herdr's main window with a Spaces sidebar that works as a status board for delegated agent work. Right-click a
+space to give it a color; the sidebar groups spaces by color under labeled, foldable headers (Open, Waiting,
+Blocked, ..., Closed), and each space's square says whose turn it is: a pulsing bot while an agent runs, a human
+when it is waiting on you.
 
 ## What you see
 
-- **Spaces sidebar:** identical to Herdr's `main` layout, plus a 9px filled circle at the far right of each marked
-  space's row (after the repo/branch tail). In the narrow rail (sidebar under 160px), a 6px dot sits 3px from the
-  left edge of the space's number cell. Unmarked spaces look exactly as before.
-- **Space right-click menu** (a 236px-wide popup): the first row holds 11 18px swatches with 2px gaps. Ten are
-  12px filled circles in fixed colors: Red `#ef4444`, Orange `#f97316`, Yellow `#eab308`, Green `#22c55e`, Teal
-  `#14b8a6`, Blue `#3b82f6`, Purple `#a855f7`, Pink `#ec4899`, Brown `#a16207`, Gray `#9ca3af`. The last is an
-  empty 12px circle with a 1px `dim` border ("No color"). A thin `border` line separates the row from Herdr's
-  normal items (Rename, New/Open/Remove worktree, Close).
-- The colors are fixed hex values, the same in every theme.
+- **Spaces sidebar** (Herdr's `main` layout otherwise): under the "Spaces" title, one group per mark color in
+  use, in this order: Green "Open", Yellow "Waiting", Orange "Blocked", Teal, Blue, Purple, Pink, Brown, Gray (by
+  color name), any other hex, "Unmarked", then Red "Closed". Each group header is 26px tall, 11px medium text in
+  `muted`: a 7px dot in the group's color (an empty `dim`-bordered dot for Unmarked), the label, the count in `dim`,
+  and a right-aligned 11px chevron (down open, right folded). Empty groups are not drawn.
+- **Rows** (as Herdr's, 30px, 8px radius, `selected` when active): an 18px rounded-5 square, the name, the
+  repo/branch tail with ahead/behind, the age of the agent state (11px; `dim` for running and idle, the status
+  color for done/blocked), and a 9px circle in the mark's color.
+- **The square:** no agent: the name's first letter, bold 10.5px `dim` on `raised`. Agent running: a 12px bot
+  icon in `working` on a `working`-tinted tile (alpha 0x26, border 0x4d), its opacity looping 0.35..1 every 1600ms.
+  Agents idle: a human icon in `foreground` on a `muted` tile. Done (finished unseen): human in `done` on a stronger
+  tile (0x40/0x99). Blocked: human in `blocked`, plus an 8px `blocked` badge at the top right with a 1.5px `chrome`
+  border. Tooltip: "Agent running", "Your move: ..." and the age.
+- **Space right-click menu** (236px popup): a row of 11 swatches above Herdr's items, Green `#22c55e`, Yellow
+  `#eab308`, Orange `#f97316`, Red `#ef4444`, Teal `#14b8a6`, Blue `#3b82f6`, Purple `#a855f7`, Pink `#ec4899`,
+  Brown `#a16207`, Gray `#9ca3af`, and an empty "No color"/Unmarked circle. Tooltips show the group labels.
+- **Narrow rail** (sidebar under 160px): each group is a 2px bar in its color (40% when folded) with a tooltip;
+  rows are Herdr's numbered cells with a 6px mark dot.
 
 ## How it behaves
 
-- Hovering a swatch shows its name as a tooltip and gives it a 1px `muted` ring. The space's current color has a
-  1px `foreground` ring.
-- Clicking a swatch sets the mark, closes the menu, and the sidebar circle appears at once. Clicking "No color"
-  removes the mark.
-- Marks are keyed by space ID, so renaming a space keeps its mark. A closed space's mark is simply never drawn.
-- Agent status, drag-to-reorder, worktree nesting, machines and the menu's keyboard (↑/↓, Enter, Esc) all behave
-  as in Herdr's shipped mods.
+- Clicking a swatch sets the mark (`shared("space.marks")[id] = "#rrggbb"`) and the space moves to that group.
+- Clicking a group header folds or opens it (per sidebar copy, localStorage `groups.folded`); Closed starts
+  folded. A folded group still shows the active space. Folded, its header shows a 6px dot in `blocked` or `done`
+  when an agent in it needs the person.
+- Right-clicking a header opens the `group-label` dialog; Enter saves the name to `shared("space.markLabels")[key]`,
+  an empty name resets to the default, Esc cancels.
+- Dragging a space onto a row of another group sets its mark to that group's, then moves it.
+- The sidebar reorders the spaces for real (`space.move`) into group order within each machine's block, keeping
+  their relative order, so `space.select:N` keys follow the visible order. A worktree keeps its └─ only while it
+  sits directly under its repo's space in the same group.
+- Agent state comes from `spaces()[i].status` (blocked > done > idle > working) and the tabs' `changed_at` /
+  `working_since`; ages refresh every 30s. Marks are never changed automatically.
 
 ## Built from
 
-- `layouts/main-colors.json`: a `layout.clone` of `main`, with the `spaces` block's `content.mod` changed to
-  `spaces-colors`.
-- `mods/spaces-colors`: a `mod.clone` of `spaces`. It reads `shared("space.marks")`, a map of
-  `{ [space id]: "#rrggbb" }`, and accepts only 6-digit hex values. It draws `div().size(n).rounded(n / 2).bg(hex)`
-  in `row()` (after the git tail) and in `compact()`. `menu()` opens
-  `openOverlay({ mod: "space-menu", kind: "popup", width: 236, height: 300, props: { tab: "space", target: { id } } })`.
-- `mods/space-menu`: a `mod.clone` of `menu`. When `props().tab === "space"`, it renders the swatch row before the
-  items. A click copies the map and sets or deletes the space's key with `setShared("space.marks", …)`, then
-  `closeOverlay(props().overlay)`.
-- No programs, network or files outside Herdr's shared state.
+- `layouts/main-colors.json`: `layout.clone` of `main`, Spaces block `content.mod` = `spaces-colors`.
+- `mods/spaces-colors`: `mod.clone` of `spaces`; adds `byGroup()` (sort inside `ordered()` before its
+  `space.move` batch), `sections()`/`groupHeader()` (used in both the one-machine and per-machine paths of
+  `grouped()`), `avatar()`, `signalOf()`; icons `bot.svg` and `user`-shaped `human.svg` (Lucide shapes).
+- `mods/space-menu`: `mod.clone` of `menu`, swatch row when `props().tab === "space"`.
+- `mods/group-label`: a dialog like Herdr's `prompt`, props `{ key, label, fallback }`.
+- No programs beyond Herdr's own git reads, no network, no files outside Herdr's shared state.
 
 ## Watch out
 
-- Colors in gpui-kit must be `#hex` strings: `"transparent"` is rejected; use `#00000000`.
-- Clones are never updated by Herdr; rebase them when Herdr's `spaces` or `menu` change.
-- The popup height is a maximum; the menu sizes to its items.
+- Colors must be `#hex` strings (`"transparent"` is rejected; use `#00000000`).
+- `herdr-app check` renders without props: guard `props()` fields (group-label's swatch).
+- Animate with `.loop(...)`, never timers; keep `space.move` inside a machine's block or the reorder retries.
+- Clones are never updated by Herdr; rebase them when its `spaces` or `menu` change.
 
 ## Done when
 
-- `herdr-app check` passes for both mods, and `herdr-app status` shows `"layout": "main-colors"` with no errors.
-- Right-clicking a space shows the swatch row; picking Blue puts a blue circle on that row; "No color" removes it.
-- After quitting and reopening Herdr, the marks are still there.
+- `herdr-app check` passes for all three mods and `herdr-app status` shows `"layout": "main-colors"`, no errors.
+- Marking a space Green puts it under "Open"; renaming the header sticks after a restart; Closed starts folded.
+- An agent running in a space shows the pulsing bot; when it stops, a human with an age appears.
+- `herdr-app ls` lists spaces in the same order as the sidebar.
