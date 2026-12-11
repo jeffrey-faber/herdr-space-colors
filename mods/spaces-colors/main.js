@@ -65,8 +65,8 @@ const markDot = (hex, size) => div().size(size).flex_none().rounded(size / 2).bg
 // folded until opened; a folded group still shows its active space.
 const CLOSED = "#ef4444";
 const GROUPS = [
-  ["#22c55e", "Open"], ["#eab308", "Waiting"], ["#f97316", "Blocked"],
-  ["#14b8a6", "Teal"], ["#3b82f6", "Blue"], ["#a855f7", "Purple"], ["#ec4899", "Pink"],
+  ["#22c55e", "Open"], ["#eab308", "Waiting"], ["#f97316", "Blocked"], ["#3b82f6", "Review"],
+  ["#14b8a6", "Teal"], ["#a855f7", "Purple"], ["#ec4899", "Pink"],
   ["#a16207", "Brown"], ["#9ca3af", "Gray"],
 ];
 export const DEFAULT_LABEL = Object.fromEntries([...GROUPS, [CLOSED, "Closed"], ["none", "Unmarked"]]);
@@ -76,6 +76,9 @@ const groupRank = (key) => {
   const i = GROUPS.findIndex(([hex]) => hex === key);
   return i >= 0 ? i : key === CLOSED ? GROUPS.length + 2 : key === "none" ? GROUPS.length + 1 : GROUPS.length;
 };
+// Groups that lock input: opening one of their spaces puts the space-lock card over it,
+// and drag never recolors into them. shared("space.locks") = { [key]: bool }; Closed by default.
+const lockedOf = (key) => (shared("space.locks") ?? {})[key] ?? key === CLOSED;
 const labelOf = (key) => (shared("space.markLabels") ?? {})[key] || DEFAULT_LABEL[key] || key;
 function setMark(id, key) {
   const marks = { ...(shared("space.marks") ?? {}) };
@@ -151,10 +154,24 @@ export default class Spaces extends View {
   checkNew(cx) {
     const now = Date.now();
     const sp = spaces();
+    this.guard(sp);
     for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, panes());
     if (due.size) this.refreshGit(due, cx);
     if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now)) cx.notify();
+  }
+
+  // Switched to a space in a locked group: the space-lock card goes over it, so typing
+  // lands there instead of the terminal. Once per visit; not when the mark changes in place.
+  guard(sp) {
+    const active = sp.find((s) => s.active)?.id ?? null;
+    if (active === this.lastActive) return;
+    const first = this.lastActive === undefined;
+    this.lastActive = active;
+    if (first || !active) return;
+    const key = groupKey(active);
+    if (!lockedOf(key)) return;
+    openOverlay({ mod: "space-lock", kind: "dialog", modal: true, width: 440, props: { space: active, key, label: labelOf(key) } });
   }
 
   // Places whose git could have changed: new ones (a new space, a cd), where a
@@ -437,6 +454,7 @@ export default class Spaces extends View {
       .child(swatch)
       .child(div().truncate().child(label))
       .child(div().flex_none().text_color(t.dim).child(String(members.length)))
+      .when(lockedOf(key), (el) => el.child(svg("mods/spaces-colors/lock.svg").size(10).flex_none().text_color(t.dim)))
       .child(div().flex_1())
       .when(folded && (top === "blocked" || top === "done"), (el) => el.child(div().size(6).flex_none().rounded(3).bg(t[top])))
       .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none().text_color(t.dim));
@@ -626,7 +644,8 @@ export default class Spaces extends View {
         this.over = null;
         if (from !== null && over === w.id && from !== w.id) {
           // Dropped into another status group: it takes that group's mark.
-          if (groupKey(from) !== groupKey(w.id)) setMark(from, groupKey(w.id));
+          // Never into a locked group (Closed) by accident: that takes the menu.
+          if (groupKey(from) !== groupKey(w.id) && !lockedOf(groupKey(w.id))) setMark(from, groupKey(w.id));
           const index = spaces().findIndex(s => s.id === w.id);
           if (index !== -1) run("space.move", { id: from, index: index + 1 });
         } else if (from === w.id) run("space.select", { id: w.id });

@@ -14,9 +14,9 @@ const MARKS = [
   ["Green", "#22c55e"],
   ["Yellow", "#eab308"],
   ["Orange", "#f97316"],
+  ["Blue", "#3b82f6"],
   ["Red", "#ef4444"],
   ["Teal", "#14b8a6"],
-  ["Blue", "#3b82f6"],
   ["Purple", "#a855f7"],
   ["Pink", "#ec4899"],
   ["Brown", "#a16207"],
@@ -24,7 +24,7 @@ const MARKS = [
 ];
 // The sidebar groups spaces by mark under these names (renamed there: right-click a
 // group's header; shared("space.markLabels")). Same defaults as spaces-colors.
-const DEFAULT_LABEL = { "#22c55e": "Open", "#eab308": "Waiting", "#f97316": "Blocked", "#ef4444": "Closed" };
+const DEFAULT_LABEL = { "#22c55e": "Open", "#eab308": "Waiting", "#f97316": "Blocked", "#3b82f6": "Review", "#ef4444": "Closed" };
 const labelOf = (hex, name) => (shared("space.markLabels") ?? {})[hex] || DEFAULT_LABEL[hex] || name;
 
 function setMark(id, hex) {

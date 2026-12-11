@@ -13,14 +13,16 @@ app (version 0.1.16), which are licensed under the Apache License, Version 2.0
   row of color swatches, named by the sidebar's group labels, to a space's
   right-click menu.
 - mods/group-label/main.js: adapted from Herdr's `prompt` mod, to rename a
-  status group.
+  status group and set whether it locks input.
+- mods/space-lock/main.js: adapted from Herdr's `prompt` mod, the card shown
+  over a space in a locked group.
 - layouts/main-colors.json: copied from Herdr's `main` layout. Modified to use
   `spaces-colors` for the Spaces sidebar.
 
 All modifications are also licensed under the Apache License, Version 2.0.
 
-mods/spaces-colors/bot.svg and human.svg use the shapes of the Lucide icons
-`bot` and `user` (https://lucide.dev), ISC License,
+mods/spaces-colors/bot.svg, human.svg and lock.svg use the shapes of the Lucide
+icons `bot`, `user` and `lock` (https://lucide.dev), ISC License,
 Copyright (c) Lucide Contributors.
 
   ISC License
